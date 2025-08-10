@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import Tesseract from "tesseract.js";
 import "./App.css"; // Assuming you have some basic styles
 
@@ -6,9 +6,52 @@ export default function App() {
 	const [ticketNumbers, setTicketNumbers] = useState([]);
 	const [calledNumbers, setCalledNumbers] = useState([]);
 	const [status, setStatus] = useState("");
-	const fileInputRef = useRef();
+	const [listening, setListening] = useState(false);
 
-	// Step 1: Take photo (or upload)
+	const fileInputRef = useRef();
+	const recognitionRef = useRef(null);
+
+	// Initialize Speech Recognition
+	useEffect(() => {
+		if ("webkitSpeechRecognition" in window || "SpeechRecognition" in window) {
+			const SpeechRecognition =
+				window.SpeechRecognition || window.webkitSpeechRecognition;
+			const recognition = new SpeechRecognition();
+			recognition.lang = "en-US";
+			recognition.continuous = true;
+			recognition.interimResults = false;
+
+			recognition.onresult = (event) => {
+				const transcript =
+					event.results[event.results.length - 1][0].transcript.trim();
+				const num = parseInt(transcript);
+				if (!isNaN(num)) {
+					addCalledNumber(num);
+				}
+			};
+
+			recognitionRef.current = recognition;
+		}
+	}, []);
+
+	// Start listening for numbers
+	const startListening = () => {
+		if (recognitionRef.current) {
+			recognitionRef.current.start();
+			setListening(true);
+			setStatus("Listening for numbers...");
+		}
+	};
+
+	const stopListening = () => {
+		if (recognitionRef.current) {
+			recognitionRef.current.stop();
+			setListening(false);
+			setStatus("Stopped listening.");
+		}
+	};
+
+	// Step 1: Upload Ticket
 	const handleFileChange = async (e) => {
 		const file = e.target.files[0];
 		if (!file) return;
@@ -21,7 +64,6 @@ export default function App() {
 					logger: (m) => console.log(m),
 				});
 
-				// Extract numbers from OCR result
 				const numbers = data.text
 					.match(/\d+/g)
 					?.map((n) => parseInt(n))
@@ -41,17 +83,16 @@ export default function App() {
 		reader.readAsDataURL(file);
 	};
 
-	// Step 2: Add called number
+	// Add called number
 	const addCalledNumber = (num) => {
-		num = parseInt(num);
-		if (!isNaN(num) && !calledNumbers.includes(num)) {
+		if (!calledNumbers.includes(num)) {
 			const newList = [...calledNumbers, num];
 			setCalledNumbers(newList);
 			checkWinningConditions(newList);
 		}
 	};
 
-	// Step 3: Check for winning conditions
+	// Check winning conditions
 	const checkWinningConditions = (called) => {
 		const matched = ticketNumbers.filter((n) => called.includes(n));
 
@@ -59,28 +100,31 @@ export default function App() {
 			setStatus("First 5!");
 		}
 
-		// Any horizontal line matched (assuming ticket is 3 rows × 9 columns)
 		const rows = [
 			ticketNumbers.slice(0, 9),
 			ticketNumbers.slice(9, 18),
 			ticketNumbers.slice(18, 27),
 		];
-		const anyLine = rows.some((row) => row.every((n) => called.includes(n)));
+		const anyLine = rows.some(
+			(row) => row.length > 0 && row.every((n) => called.includes(n))
+		);
 		if (anyLine && status !== "Any Line!") {
 			setStatus("Any Line!");
 		}
 
-		// Full house
 		if (matched.length === ticketNumbers.length) {
 			setStatus("Full House!");
 		}
 	};
 
 	return (
-		<div className="p-4 text-center">
-			<h1 className="text-2xl font-bold mb-4">Housie Game</h1>
+		<div className="min-h-screen bg-pink-50 p-4 text-center">
+			<h1 className="text-4xl font-extrabold text-pink-600 mb-4">
+				💖 Housie Game 💖
+			</h1>
+			<p className="mb-2 text-lg font-medium">{status}</p>
 
-			{/* Step 1: Upload Ticket */}
+			{/* Upload Ticket */}
 			<input
 				type="file"
 				accept="image/*"
@@ -90,16 +134,35 @@ export default function App() {
 				className="mb-4"
 			/>
 
-			<p>{status}</p>
+			{/* Start/Stop Voice */}
+			<div className="mb-4">
+				{!listening ? (
+					<button
+						onClick={startListening}
+						className="bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded mr-2"
+					>
+						🎤 Start Listening
+					</button>
+				) : (
+					<button
+						onClick={stopListening}
+						className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded"
+					>
+						⏹ Stop Listening
+					</button>
+				)}
+			</div>
 
-			{/* Step 2: Show Ticket */}
+			{/* Ticket Numbers */}
 			{ticketNumbers.length > 0 && (
-				<div className="grid grid-cols-9 gap-2 mt-4">
+				<div className="inline-grid grid-cols-9 gap-2 bg-white p-4 rounded-xl shadow-lg">
 					{ticketNumbers.map((num, i) => (
 						<div
 							key={i}
-							className={`p-2 border rounded ${
-								calledNumbers.includes(num) ? "bg-green-300" : ""
+							className={`w-12 h-12 flex items-center justify-center border rounded-lg font-bold text-lg ${
+								calledNumbers.includes(num)
+									? "bg-green-400 text-white"
+									: "bg-pink-100 text-pink-800"
 							}`}
 						>
 							{num}
@@ -107,26 +170,6 @@ export default function App() {
 					))}
 				</div>
 			)}
-
-			{/* Step 3: Enter Called Number */}
-			<div className="mt-6">
-				<input
-					type="number"
-					placeholder="Enter called number"
-					className="border p-2 mr-2"
-					id="calledNum"
-				/>
-				<button
-					onClick={() => {
-						const val = document.getElementById("calledNum").value;
-						addCalledNumber(val);
-						document.getElementById("calledNum").value = "";
-					}}
-					className="bg-blue-500 text-white px-4 py-2 rounded"
-				>
-					Add
-				</button>
-			</div>
 		</div>
 	);
 }
